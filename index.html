@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#17231f">
+  <title>Les Veilleurs de l'Aube — aventure 3D</title>
+  <style>
+    *{box-sizing:border-box}
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101915;color:#f5eee0;font-family:system-ui,Arial,sans-serif}
+    canvas{display:block;width:100%;height:100%;touch-action:none}
+    #hud{position:fixed;inset:0;z-index:2;pointer-events:none;padding:18px;background:linear-gradient(180deg,#0b1713c9,transparent 28%,transparent 72%,#0b1713b8)}
+    #brand{font-size:11px;letter-spacing:.18em;color:#e3ba76;font-weight:900}
+    #quest{margin-top:10px;padding:12px 15px;max-width:380px;background:#14211dde;border:1px solid #e8cb9850;border-radius:12px;box-shadow:0 10px 30px #0003}
+    #quest strong{display:block;margin-bottom:4px;font-size:15px}
+    #quest span{font-size:13px;color:#d9d4c6;line-height:1.45}
+    #stats{position:absolute;right:18px;top:18px;text-align:right;font-size:13px;line-height:1.8;text-shadow:0 2px 6px #000}
+    #hint{position:absolute;left:18px;bottom:15px;font-size:11px;line-height:1.5;color:#e7e1d3;text-shadow:0 2px 5px #000}
+    #toast{position:absolute;left:50%;top:20%;transform:translate(-50%,-8px);padding:11px 16px;max-width:90vw;border:1px solid #e3ba7680;border-radius:10px;background:#102019ed;text-align:center;font-weight:750;opacity:0;transition:.2s}
+    #toast.show{opacity:1;transform:translate(-50%,0)}
+    #runes{display:none;position:fixed;z-index:4;left:50%;bottom:25px;transform:translateX(-50%);gap:10px;pointer-events:auto}
+    #runes button{min-width:52px;height:48px;background:#d7c08f;border:1px solid #fff4d180;border-radius:10px;font-size:15px}
+    #screen{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:18px;background:linear-gradient(#101a15a8,#101a15dc)}
+    #card{max-width:590px;padding:28px 30px;border:1px solid #e3ba7666;border-radius:20px;background:#17231fee;box-shadow:0 20px 70px #0008;text-align:center}
+    #card h1{margin:12px 0;font-family:Georgia,serif;font-size:clamp(34px,7vw,62px);line-height:.98;color:#f5e9d2}
+    #card p{color:#d8d1c2;line-height:1.55}
+    button{border:0;border-radius:11px;background:#d9aa62;color:#211b12;padding:12px 17px;font-weight:900;cursor:pointer;touch-action:none}
+    .small{font-size:12px!important;color:#aaa898!important}
+    .mobile{display:none;position:fixed;z-index:4;bottom:17px;touch-action:none}
+    #stick{left:16px;width:112px;height:112px;border-radius:50%;place-items:center;border:2px solid #efe4c980;background:#15241ecc;color:#fff;font-size:11px}
+    #actions{right:13px;display:flex;align-items:end;gap:8px}
+    #actions button{width:62px;height:62px;padding:3px;border-radius:50%;font-size:10px}
+    #actions #act{width:72px;height:72px;background:#e8c17b}
+    @media(pointer:coarse){.mobile{display:grid}#hint{max-width:43%;font-size:9px}#hud{padding:13px}#quest{max-width:65vw;padding:9px 11px}#stats{right:13px;top:13px;font-size:11px}}
+  </style>
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+  <div id="hud">
+    <div id="brand">LES VEILLEURS DE L'AUBE · EXPÉDITION 01</div>
+    <div id="quest"><strong id="questTitle">Le signal oublié</strong><span id="questText">Retrouve la première balise dans les ruines.</span></div>
+    <div id="stats">EXPÉDITION <b id="level">1 / 50</b><br>RELIQUES <b id="count">0</b></div>
+    <div id="hint">WASD / ZQSD : se déplacer · Maj : courir · Espace : sauter<br>Près des lianes : avancer pour grimper · 1/2/3 : résoudre les runes</div>
+    <div id="toast"></div>
+  </div>
+  <div id="screen"><div id="card">
+    <div id="brand">UNE AVENTURE ORIGINALE EN 3D</div>
+    <h1>Les Veilleurs<br>de l'Aube</h1>
+    <p>Après une tempête, l'exploratrice Elya Sen découvre un observatoire enfoui sous la forêt d'Ankar. Retrouve les balises anciennes, explore les temples envahis par la végétation et rallume le signal de la vallée.</p>
+    <button id="start">COMMENCER L'EXPÉDITION</button>
+    <p class="small">50 objectifs · exploration, sauts et découvertes · clavier et commandes tactiles</p>
+  </div></div>
+  <div id="runes" aria-label="Symboles de l'énigme"><button data-rune="0">☼</button><button data-rune="1">◈</button><button data-rune="2">⌁</button></div>
+  <div id="stick" class="mobile" aria-label="Joystick">DÉPLACER</div>
+  <div id="actions" class="mobile"><button id="jump">SAUT</button><button id="crouch">BAS</button><button id="act">ACTION</button></div>
+  <script type="module">
+    import * as THREE from 'three';
+
+    const scene=new THREE.Scene();
+    scene.background=new THREE.Color(0x9caeaa);
+    scene.fog=new THREE.FogExp2(0x9caeaa,.0038);
+    const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,420);
+    const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+    renderer.setSize(innerWidth,innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
+    renderer.shadowMap.enabled=true;
+    renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+    renderer.toneMapping=THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure=1.05;
+    document.body.appendChild(renderer.domElement);
+    scene.add(new THREE.HemisphereLight(0xdce9e5,0x35453b,1.8));
+    const sun=new THREE.DirectionalLight(0xffe2b9,2.1);
+    sun.position.set(-65,100,45);
+    sun.castShadow=true;
+    sun.shadow.mapSize.set(1024,1024);
+    sun.shadow.camera.left=-120;sun.shadow.camera.right=120;
+    sun.shadow.camera.top=120;sun.shadow.camera.bottom=-120;
+    scene.add(sun);
+    const mistLight=new THREE.PointLight(0xf4bf71,18,55,2);
+    mistLight.position.set(-5,9,-45);
+    scene.add(mistLight);
+    const mat=(color,roughness=.88)=>new THREE.MeshStandardMaterial({color,roughness});
+    const stone=mat(0x777363),darkStone=mat(0x4f5248),moss=mat(0x465b42);
+    const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,260),mat(0x53634b));
+    ground.rotation.x=-Math.PI/2;ground.position.y=-.12;ground.receiveShadow=true;scene.add(ground);
+    const colliders=[];
+    function box(x,y,z,w,h,d,material,group=scene){let mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh}
+    function cylinder(x,y,z,r1,r2,h,material,segments=8,group=scene){let mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,segments),material);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh}
+    function rock(x,y,z,size,color=0x5b6254){let mesh=new THREE.Mesh(new THREE.DodecahedronGeometry(size,0),mat(color));mesh.position.set(x,y,z);mesh.rotation.set(Math.random(),Math.random(),Math.random());mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);return mesh}
+
+    // Vallée forestière, ruisseau, falaises et sentier de pierre.
+    for(let i=0;i<18;i++){
+      const side=i%2?1:-1,z=-115+i*13;
+      const cliff=box(side*(111+Math.random()*7),15,z,30,30+Math.random()*15,18,mat(0x555c55));
+      cliff.rotation.y=(Math.random()-.5)*.25;
+      const ledge=rock(side*(83+Math.random()*15),1+Math.random()*3,z+(Math.random()-.5)*12,4+Math.random()*7,0x555d50);
+      ledge.rotation.y=Math.random()*2;
+    }
+    const river=new THREE.Mesh(new THREE.PlaneGeometry(17,230),new THREE.MeshStandardMaterial({color:0x527f83,metalness:.18,roughness:.22,transparent:true,opacity:.88}));
+    river.rotation.x=-Math.PI/2;river.position.set(45,-.04,-18);scene.add(river);
+    for(let i=0;i<23;i++){
+      const z=34-i*5.2,x=3+Math.sin(i*.68)*7;
+      const pathStone=box(x,.05,z,3.8,.26,3.1,mat(i%3?0x827d68:0x9a8f70));
+      pathStone.rotation.y=Math.sin(i)*.12;
+    }
+    for(let i=0;i<42;i++){
+      const side=i%2?1:-1,x=side*(11+Math.random()*83),z=18-Math.random()*190;
+      const trunk=cylinder(x,3,z,.45,.8,6,mat(0x594735),7);
+      trunk.rotation.z=(Math.random()-.5)*.15;
+      for(let b=0;b<3;b++){
+        const crown=new THREE.Mesh(new THREE.ConeGeometry(3.2+Math.random()*2,6+Math.random()*3,7),mat([0x3e6047,0x4d704c,0x607a50][(i+b)%3]));
+        crown.position.set(x+(Math.random()-.5)*2,6.2+b*.75,z+(Math.random()-.5)*2);
+        crown.castShadow=true;scene.add(crown);
+      }
+      if(i%3===0){const fern=new THREE.Mesh(new THREE.ConeGeometry(1.3,2.2,6),mat(0x78915b));fern.position.set(x+side*2,1,z+2);fern.castShadow=true;scene.add(fern)}
+    }
+    for(let i=0;i<48;i++)rock((Math.random()-.5)*190,.1+Math.random()*1.7,-110+Math.random()*160,1+Math.random()*3,[0x586153,0x6a6b5b,0x50594e][i%3]);
+
+    // Ancien observatoire : marches, colonnes brisées, linteaux et mosaïque.
+    for(let i=0;i<8;i++){
+      const step=box(0,.18+i*.34,-48-i*1.35,27-i*2.3,.36,2.8,mat(i%2?0x797767:0x898472));
+      step.receiveShadow=true;
+    }
+    const templeZ=-66;
+    box(0,8,templeZ,32,16,5,stone);
+    box(0,16.3,templeZ,38,1.2,7,darkStone);
+    box(0,18,templeZ,28,2.2,6,stone);
+    for(let side of [-1,1]){
+      for(let i=0;i<4;i++){
+        const x=side*(6+i*5.6);
+        cylinder(x,5.4,templeZ+3,.72,.95,10,stone,10);
+        cylinder(x,10.6,templeZ+3,1.12,1.12,.65,darkStone,8);
+        box(x,11.3,templeZ+3,1.6,.35,1.6,stone);
+        colliders.push({x,z:templeZ+3,w:1.7,d:1.7,h:11});
+      }
+      box(side*17,8,templeZ,2,16,7,darkStone);
+      for(let i=0;i<6;i++)box(side*(18+i*2.7),7.8,templeZ,1.2,15-i*1.5,6,stone);
+    }
+    box(0,5.6,templeZ+2.7,7,11,1.1,mat(0x292f2a));
+    const archMat=mat(0xb69b69,.7);
+    for(let y=0;y<4;y++)box(0,5+y*2.25,templeZ+2,8.5-y*.55,.2,.3,archMat);
+    const emblem=new THREE.Mesh(new THREE.TorusGeometry(2.1,.18,8,24),new THREE.MeshStandardMaterial({color:0xe7bd70,emissive:0x87602a,emissiveIntensity:.3,metalness:.45,roughness:.38}));
+    emblem.position.set(0,13.2,templeZ+3.1);scene.add(emblem);
+    const climbSpots=[{x:-17.5,z:templeZ+3.6},{x:17.5,z:templeZ+3.6}];
+    for(const point of climbSpots){
+      cylinder(point.x,4.7,point.z,.095,.07,8.8,mat(0x63794d),7);
+      for(let y=1.5;y<9;y+=1.35){const leaf=box(point.x+.25,y,point.z,.75,.09,.08,mat(0x82915a));leaf.rotation.z=.32}
+      box(point.x,8.9,point.z-1.6,4,.55,3.8,stone);
+    }
+    for(let x=-13;x<=13;x+=2.6){
+      for(let y=1.2;y<10;y+=2.3){
+        const lit=box(x,y,templeZ+2.58,.22,.95,.08,mat((x+y)%2?0x62765b:0x9a835d));
+        lit.rotation.z=.12*Math.sin(x+y);
+      }
+    }
+    // Colonnes renversées, statues abstraites et autels sur le sentier.
+    for(let i=0;i<7;i++){
+      const x=(i%2?1:-1)*(12+(i%3)*6),z=-25-i*17;
+      if(i%2===0){
+        const column=cylinder(x,2.1,z,.8,.85,4.2,stone,8);column.rotation.z=.12*i;
+        box(x,4.5,z,1.8,.45,1.8,darkStone);
+      }else{
+        box(x,2.2,z,3,4.4,2.5,darkStone);
+        const face=box(x,3,z+1.32,1.3,1.1,.12,mat(0x9b8965));
+        face.rotation.y=.04;
+      }
+      colliders.push({x,z,w:2.5,d:2.5,h:5});
+    }
+    // Petit camp de départ et feu animé.
+    const tent= new THREE.Mesh(new THREE.ConeGeometry(4.5,5,4),mat(0x9c7650));
+    tent.position.set(-12,2.4,12);tent.rotation.y=Math.PI/4;tent.castShadow=true;scene.add(tent);
+    box(-12,.3,17,1.5,.6,.35,mat(0x46362a));
+    for(let i=0;i<3;i++){let log=cylinder(-4,.35,8+i*.35, .22,.22,2.5,mat(0x60452e),7);log.rotation.z=Math.PI/2;log.rotation.y=i*Math.PI/3}
+    const fireMaterials=[0xff8a36,0xffd06a,0xff5d2f].map(c=>new THREE.MeshBasicMaterial({color:c}));
+    const flames=fireMaterials.map((m,i)=>{let f=new THREE.Mesh(new THREE.ConeGeometry(.42-i*.06,1.5+i*.15,6),m);f.position.set(-4,.8+i*.18,8);scene.add(f);return f});
+    const fireLight=new THREE.PointLight(0xff9a47,18,26,2);fireLight.position.set(-4,2,8);scene.add(fireLight);
+
+    // Personnage original, articulé avec veste de terrain, écharpe, sac et bottes.
+    const skin=mat(0x9b6849),jacket=mat(0x465d51),pants=mat(0x45473c),leather=mat(0x49382d),cloth=mat(0xd49d61);
+    function capsule(radius,length,material){return new THREE.Mesh(new THREE.CapsuleGeometry(radius,length,4,8),material)}
+    function makeExplorer(){
+      const root=new THREE.Group(),body=new THREE.Group();root.add(body);
+      const torso=capsule(.31,.67,jacket);torso.position.y=1.35;body.add(torso);
+      const shirt=new THREE.Mesh(new THREE.BoxGeometry(.37,.33,.32),mat(0x303f39));shirt.position.set(0,1.1,.02);body.add(shirt);
+      const neck=cylinder(0,1.83,0,.13,.14,.24,skin,8);
+      body.add(neck);
+      const head=new THREE.Group();head.position.set(0,2.08,.015);body.add(head);
+      const face=new THREE.Mesh(new THREE.SphereGeometry(.245,12,10),skin);face.scale.set(.88,1.12,.88);head.add(face);
+      const hair=new THREE.Mesh(new THREE.SphereGeometry(.27,10,8,0,Math.PI*2,0,Math.PI*.62),mat(0x26221e));hair.position.y=.075;head.add(hair);
+      const tail=capsule(.07,.38,mat(0x26221e));tail.position.set(.13,-.05,-.2);tail.rotation.x=-.8;head.add(tail);
+      const scarf=new THREE.Mesh(new THREE.BoxGeometry(.54,.17,.42),cloth);scarf.position.set(0,1.78,0);body.add(scarf);
+      const pack=new THREE.Mesh(new THREE.BoxGeometry(.47,.68,.28),mat(0x7d573b));pack.position.set(0,1.38,-.37);body.add(pack);
+      const packTop=new THREE.Mesh(new THREE.BoxGeometry(.4,.13,.3),leather);packTop.position.set(0,1.77,-.36);body.add(packTop);
+      const arms=[],legs=[];
+      for(const side of [-1,1]){
+        const arm=new THREE.Group();arm.position.set(side*.39,1.63,0);body.add(arm);
+        const sleeve=capsule(.115,.42,jacket);sleeve.position.y=-.3;arm.add(sleeve);
+        const forearm=capsule(.085,.28,cloth);forearm.position.set(0,-.62,.02);arm.add(forearm);
+        const glove=new THREE.Mesh(new THREE.SphereGeometry(.09,8,8),leather);glove.position.set(0,-.84,.04);arm.add(glove);
+        arms.push(arm);
+        const leg=new THREE.Group();leg.position.set(side*.16,.82,0);body.add(leg);
+        const thigh=capsule(.135,.48,pants);thigh.position.y=-.3;leg.add(thigh);
+        const knee=new THREE.Mesh(new THREE.BoxGeometry(.23,.18,.18),mat(0x55574a));knee.position.set(0,-.48,.06);leg.add(knee);
+        const boot=new THREE.Mesh(new THREE.BoxGeometry(.25,.27,.39),leather);boot.position.set(0,-.69,.1);leg.add(boot);
+        const sole=new THREE.Mesh(new THREE.BoxGeometry(.27,.055,.41),mat(0x28251f));sole.position.set(0,-.83,.1);leg.add(sole);
+        legs.push(leg);
+      }
+      const belt=new THREE.Mesh(new THREE.TorusGeometry(.24,.035,6,18),leather);belt.rotation.x=Math.PI/2;belt.position.set(0,.91,0);body.add(belt);
+      const beltClip=new THREE.Mesh(new THREE.BoxGeometry(.13,.12,.045),mat(0xc5a86b));beltClip.position.set(0,.91,.26);body.add(beltClip);
+      const rope=cylinder(.47,1.2,-.18,.06,.06,.62,cloth,8);rope.rotation.x=Math.PI/2;body.add(rope);
+      root.userData={body,head,arms,legs,phase:0};
+      root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+      return root;
+    }
+    const player=makeExplorer();player.rotation.y=Math.PI;scene.add(player);
+
+    // Balises, fragments et noms d'expédition : cinquante destinations à découvrir.
+    const missionNames=[
+      'Le signal oublié','La pierre des marées','La chambre des racines','Le cadran brisé','Les trois marques',
+      'Le gardien de mousse','La source cachée','La dalle chantante','Le passage des fougères','Le sommet noyé',
+      'La cloche de cuivre','Le miroir ancien','Les marches fendues','Le refuge du guetteur','La porte sans serrure',
+      'La mosaïque verte','Le cairn silencieux','La lanterne de pierre','Le bassin dormant','La voûte des oiseaux',
+      'La flèche d’obsidienne','Le pilier couché','La niche secrète','Le sanctuaire des pluies','Le pont suspendu',
+      'Les graines d’ambre','La salle des échos','Le cercle des veilleurs','L’autel des nuages','Le masque de basalte',
+      'La chambre bleue','Le chemin des racines','La tour éteinte','Le passage de l’aube','La stèle des voyageurs',
+      'Le jardin oublié','La dalle solaire','La porte du vent','Le belvédère ancien','La clé de la vallée',
+      'Les marches du ciel','Le signal du nord','La relique de verre','Le bassin des étoiles','La dernière fresque',
+      'Le sanctuaire haut','La flamme lointaine','Le cœur de l’observatoire','Les voix de la forêt','Le réveil des veilleurs'
+    ];
+    const descriptions=['Examine la balise lumineuse.','Retrouve le fragment ancien.','Réactive le petit autel.','Découvre le prochain repère.','Explore le sentier et cherche le symbole.'];
+    const targets=missionNames.map((name,i)=>{
+      const angle=i*2.399963, radius=18+(i%8)*10;
+      return {name,x:Math.sin(angle)*radius,z:-16-Math.cos(angle)*radius,kind:i%4,puzzle:i%5===4};
+    });
+    const markerMaterial=new THREE.MeshStandardMaterial({color:0xe8c27d,emissive:0xb4782d,emissiveIntensity:1.2,metalness:.35,roughness:.35});
+    function createMarker(point){
+      const group=new THREE.Group();
+      const plinth=cylinder(0,.38,0,1.1,1.3,.7,darkStone,7,group);
+      const rune=cylinder(0,.78,0,.76,.76,.1,markerMaterial,8,group);
+      const crystal=new THREE.Mesh(new THREE.OctahedronGeometry(.78),new THREE.MeshStandardMaterial({color:0xf5d58b,emissive:0xd38a3b,emissiveIntensity:1.6,metalness:.42,roughness:.22}));
+      crystal.position.y=1.55;crystal.castShadow=true;group.add(crystal);
+      const halo=new THREE.Mesh(new THREE.TorusGeometry(1.45,.055,7,28),new THREE.MeshBasicMaterial({color:0xf2d28d}));
+      halo.rotation.x=Math.PI/2;halo.position.y=.12;group.add(halo);
+      group.position.set(point.x,0,point.z);scene.add(group);return group;
+    }
+
+    let current=0,marker=null,started=false,complete=false,verticalSpeed=0,onGround=true,crouching=false,relics=0,puzzleStep=0,puzzleSequence=[];
+    const keys=new Set(),$=s=>document.querySelector(s),toast=$('#toast');
+    function notify(text){toast.textContent=text;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),2100)}
+    function setMission(){
+      const target=targets[current];
+      if(marker)scene.remove(marker);
+      marker=createMarker(target);
+      $('#level').textContent=`${current+1} / 50`;
+      $('#count').textContent=relics;
+      $('#questTitle').textContent=target.name;
+      puzzleStep=0;
+      puzzleSequence=[(current+1)%3,(current*2+1)%3,(current+2)%3];
+      $('#runes').style.display=target.puzzle?'flex':'none';
+      $('#questText').textContent=target.puzzle?`Énigme : active les symboles dans l'ordre ${puzzleSequence.map(n=>['☼','◈','⌁'][n]).join(' → ')}.`:descriptions[current%descriptions.length];
+    }
+    function completeObjective(){
+      scene.remove(marker);marker=null;relics++;current++;
+      if(current===targets.length){
+        complete=true;$('#questTitle').textContent='Le signal est revenu !';
+        $('#questText').textContent='Tu as rallumé l’observatoire et guidé les voyageurs hors de la vallée.';
+        $('#runes').style.display='none';notify('Expédition terminée — bravo, Elya !');return;
+      }
+      notify('Fragment découvert ! Le sentier continue…');
+      setTimeout(setMission,450);
+    }
+    function chooseRune(index){
+      if(!started||complete||!marker||!targets[current].puzzle)return;
+      const target=targets[current],distance=Math.hypot(player.position.x-target.x,player.position.z-target.z);
+      if(distance>5){notify('Approche-toi de la balise pour résoudre l’énigme.');return}
+      if(index!==puzzleSequence[puzzleStep]){puzzleStep=0;notify('Mauvais ordre. Observe les symboles et recommence.');return}
+      puzzleStep++;
+      if(puzzleStep===puzzleSequence.length){$('#runes').style.display='none';completeObjective();return}
+      notify('Symbole activé. Continue la séquence.');
+    }
+    function interact(){
+      if(!started||complete||!marker)return;
+      const point=targets[current],distance=Math.hypot(player.position.x-point.x,player.position.z-point.z);
+      if(distance>4.5){notify('Approche-toi de la balise pour l’examiner.');return}
+      if(point.puzzle){notify('Résous la séquence de runes affichée, puis reprends le sentier.');return}
+      completeObjective();
+    }
+    function jump(){if(started&&onGround&&!crouching){verticalSpeed=9;onGround=false}}
+    function setCrouch(value){crouching=value;player.scale.y=value?.78:1}
+
+    const clock=new THREE.Clock();
+    function animate(time){
+      requestAnimationFrame(animate);
+      const dt=Math.min(clock.getDelta(),.035);
+      if(started&&!complete){
+        let forward=0,side=0;
+        if(['w','z','arrowup'].some(k=>keys.has(k)))forward++;
+        if(['s','arrowdown'].some(k=>keys.has(k)))forward--;
+        if(['d','arrowright'].some(k=>keys.has(k)))side++;
+        if(['a','q','arrowleft'].some(k=>keys.has(k)))side--;
+        const length=Math.hypot(forward,side)||1;forward/=length;side/=length;
+        const moving=!!(forward||side),speed=(keys.has('shift')?10.5:6.5)*(crouching?.55:1);
+        const climbing=forward>0&&climbSpots.some(point=>Math.hypot(player.position.x-point.x,player.position.z-point.z)<2.8);
+        if(climbing){player.position.y=Math.min(8.2,player.position.y+speed*.7*dt);verticalSpeed=0;onGround=false}
+        else{
+          player.position.x=THREE.MathUtils.clamp(player.position.x+side*speed*dt,-104,104);
+          player.position.z=THREE.MathUtils.clamp(player.position.z-forward*speed*dt,-117,85);
+        }
+        if(moving)player.rotation.y=Math.atan2(side,-forward);
+        if(!onGround&&!climbing){verticalSpeed-=22*dt;player.position.y=Math.max(0,player.position.y+verticalSpeed*dt);if(player.position.y===0){verticalSpeed=0;onGround=true}}
+        const wave=moving?Math.sin(time*.012)*(keys.has('shift')?1.55:1):Math.sin(time*.002)*.06;
+        const model=player.userData;
+        model.arms[0].rotation.x=wave;model.arms[1].rotation.x=-wave;
+        model.legs[0].rotation.x=-wave*.8;model.legs[1].rotation.x=wave*.8;
+        model.body.position.y=Math.abs(wave)*.035;
+        model.body.rotation.x=crouching?.18:0;
+      }
+      if(marker){marker.rotation.y+=dt*.4;marker.children[2].rotation.y+=dt*.8;marker.children[2].position.y=1.55+Math.sin(time*.002)*.14}
+      for(let i=0;i<flames.length;i++){flames[i].scale.x=.8+Math.sin(time*.009+i)*.18;flames[i].rotation.z=Math.sin(time*.006+i)*.12}
+      fireLight.intensity=15+Math.sin(time*.009)*3;
+      const yaw=player.rotation.y,focus=player.position.clone().add(new THREE.Vector3(0,1.4+player.position.y,0));
+      const offset=new THREE.Vector3(-Math.sin(yaw)*8,4.7+player.position.y,-Math.cos(yaw)*8);
+      camera.position.lerp(focus.clone().add(offset),1-Math.pow(.002,dt));
+      camera.lookAt(focus);
+      renderer.render(scene,camera);
+    }
+    requestAnimationFrame(animate);
+    $('#start').addEventListener('click',()=>{$('#screen').style.display='none';started=true;setMission();notify('Bienvenue dans la vallée d’Ankar.')});
+    addEventListener('keydown',e=>{const key=e.key.toLowerCase();keys.add(key);if(key.startsWith('arrow')||key===' ')e.preventDefault();if(key===' '&&!e.repeat)jump();if(key==='e'&&!e.repeat)interact();if(['1','2','3'].includes(key)&&!e.repeat)chooseRune(Number(key)-1);if(key==='c'||key==='control')setCrouch(true)});
+    addEventListener('keyup',e=>{const key=e.key.toLowerCase();keys.delete(key);if(key==='c'||key==='control')setCrouch(false)});
+    addEventListener('blur',()=>{keys.clear();setCrouch(false)});
+    addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5))});
+    const stick=$('#stick');let pointerId=null;
+    stick.addEventListener('pointerdown',e=>{pointerId=e.pointerId;stick.setPointerCapture(pointerId);steer(e)});
+    stick.addEventListener('pointermove',e=>{if(pointerId===e.pointerId)steer(e)});
+    function steer(e){const r=stick.getBoundingClientRect(),dx=(e.clientX-r.left-r.width/2)/(r.width*.34),dy=(e.clientY-r.top-r.height/2)/(r.height*.34);for(const k of ['w','a','s','d'])keys.delete(k);if(Math.abs(dx)>.2)keys.add(dx>0?'d':'a');if(Math.abs(dy)>.2)keys.add(dy>0?'s':'w')}
+    function releaseStick(){pointerId=null;for(const k of ['w','a','s','d'])keys.delete(k)}
+    stick.addEventListener('pointerup',releaseStick);stick.addEventListener('pointercancel',releaseStick);
+    $('#jump').addEventListener('pointerdown',e=>{e.preventDefault();jump()});
+    const crouchButton=$('#crouch');
+    crouchButton.addEventListener('pointerdown',e=>{e.preventDefault();setCrouch(true)});
+    crouchButton.addEventListener('pointerup',()=>setCrouch(false));
+    crouchButton.addEventListener('pointercancel',()=>setCrouch(false));
+    $('#act').addEventListener('pointerdown',e=>{e.preventDefault();interact()});
+    document.querySelectorAll('#runes [data-rune]').forEach(button=>button.addEventListener('pointerdown',e=>{e.preventDefault();chooseRune(Number(button.dataset.rune))}));
+  </script>
+</body>
+</html>
