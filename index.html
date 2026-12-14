@@ -15,6 +15,16 @@
     #quest strong{display:block;margin-bottom:4px;font-size:15px}
     #quest span{font-size:13px;color:#d9d4c6;line-height:1.45}
     #stats{position:absolute;right:18px;top:18px;text-align:right;font-size:13px;line-height:1.8;text-shadow:0 2px 6px #000}
+    #map{display:none;position:fixed;z-index:3;top:94px;right:16px;width:210px;padding:10px;border:1px solid #e8cb9870;border-radius:13px;background:#14211de8;box-shadow:0 10px 28px #0005;pointer-events:auto}
+    #mapHeader{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px;color:#ead6ad;font-size:10px;letter-spacing:.1em;font-weight:900}
+    #mapToggle{padding:5px 8px;border:1px solid #d5bd8d66;background:#35463a;color:#fff4da;font-size:9px}
+    #mapCanvas{display:block;width:100%;height:auto;border-radius:8px;background:#25382e}
+    #mapLegend{display:flex;justify-content:space-between;gap:4px;padding-top:7px;color:#dbd4c3;font-size:9px}
+    #map.expanded{z-index:7;top:50%;right:auto;left:50%;width:min(86vw,620px);padding:16px;transform:translate(-50%,-50%);border-color:#e8cb98}
+    #map.expanded #mapHeader{font-size:13px}
+    #map.expanded #mapCanvas{max-height:70vh}
+    #map.expanded #mapLegend{font-size:12px}
+    #map.expanded #mapToggle{padding:8px 12px;font-size:11px}
     #hint{position:absolute;left:18px;bottom:15px;font-size:11px;line-height:1.5;color:#e7e1d3;text-shadow:0 2px 5px #000}
     #toast{position:absolute;left:50%;top:20%;transform:translate(-50%,-8px);padding:11px 16px;max-width:90vw;border:1px solid #e3ba7680;border-radius:10px;background:#102019ed;text-align:center;font-weight:750;opacity:0;transition:.2s}
     #toast.show{opacity:1;transform:translate(-50%,0)}
@@ -31,7 +41,7 @@
     #actions{right:13px;display:flex;align-items:end;gap:8px}
     #actions button{width:62px;height:62px;padding:3px;border-radius:50%;font-size:10px}
     #actions #act{width:72px;height:72px;background:#e8c17b}
-    @media(pointer:coarse){.mobile{display:grid}#hint{max-width:43%;font-size:9px}#hud{padding:13px}#quest{max-width:65vw;padding:9px 11px}#stats{right:13px;top:13px;font-size:11px}}
+    @media(pointer:coarse){.mobile{display:grid}#hint{max-width:43%;font-size:9px}#hud{padding:13px}#quest{max-width:58vw;padding:9px 11px}#stats{right:13px;top:13px;font-size:11px}#map{top:94px;right:10px;width:min(38vw,180px);padding:7px}#mapLegend{font-size:8px}#map.expanded{width:min(92vw,560px);padding:12px}#map.expanded #mapCanvas{max-height:67vh}}
   </style>
   <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
@@ -43,6 +53,11 @@
     <div id="hint">WASD / ZQSD : se déplacer · Maj : courir · Espace : sauter<br>Près des lianes : avancer pour grimper · 1/2/3 : résoudre les runes</div>
     <div id="toast"></div>
   </div>
+  <section id="map" aria-label="Carte de la vallée">
+    <div id="mapHeader"><span>CARTE DE LA VALLÉE</span><button id="mapToggle" aria-expanded="false">AGRANDIR</button></div>
+    <canvas id="mapCanvas" width="300" height="300" aria-label="Position et lieux de l'expédition"></canvas>
+    <div id="mapLegend"><span>▲ Toi</span><span>◆ Balise</span><span>⌂ Camp</span></div>
+  </section>
   <div id="screen"><div id="card">
     <div id="brand">UNE AVENTURE ORIGINALE EN 3D</div>
     <h1>Les Veilleurs<br>de l'Aube</h1>
@@ -247,10 +262,37 @@
     let current=0,marker=null,started=false,complete=false,verticalSpeed=0,onGround=true,crouching=false,relics=0,puzzleStep=0,puzzleSequence=[];
     const keys=new Set(),$=s=>document.querySelector(s),toast=$('#toast');
     function notify(text){toast.textContent=text;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),2100)}
+    const mapCanvas=$('#mapCanvas'),mapContext=mapCanvas.getContext('2d');
+    let mapLastDraw=0;
+    function mapCoordinates(x,z){const padding=20,rangeX=240,rangeZ=210;return {x:padding+(x+120)/rangeX*(mapCanvas.width-padding*2),y:padding+(z+125)/rangeZ*(mapCanvas.height-padding*2)}}
+    function drawMap(time){
+      const ctx=mapContext,w=mapCanvas.width,h=mapCanvas.height;
+      ctx.clearRect(0,0,w,h);ctx.fillStyle='#283b30';ctx.fillRect(0,0,w,h);
+      ctx.strokeStyle='#81906b20';ctx.lineWidth=1;
+      for(let i=1;i<6;i++){let p=20+i*43.3;ctx.beginPath();ctx.moveTo(p,15);ctx.lineTo(p,h-15);ctx.stroke();ctx.beginPath();ctx.moveTo(15,p);ctx.lineTo(w-15,p);ctx.stroke()}
+      ctx.fillStyle='#52665a';ctx.fillRect(4,4,w-8,12);ctx.fillRect(4,h-16,w-8,12);
+      ctx.fillRect(4,4,12,h-8);ctx.fillRect(w-16,4,12,h-8);
+      const riverStart=mapCoordinates(45,-120),riverEnd=mapCoordinates(45,82);
+      ctx.strokeStyle='#68949a';ctx.lineWidth=13;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(riverStart.x,riverStart.y);ctx.lineTo(riverEnd.x,riverEnd.y);ctx.stroke();
+      ctx.strokeStyle='#b9a67c';ctx.lineWidth=5;ctx.beginPath();
+      for(let i=0;i<23;i++){const p=mapCoordinates(3+Math.sin(i*.68)*7,34-i*5.2);if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)}
+      ctx.stroke();
+      for(let i=0;i<42;i++){const side=i%2?1:-1,x=side*(11+(i*37%83)),z=18-(i*53%190),p=mapCoordinates(x,z);ctx.fillStyle=i%3?'#668052':'#79925e';ctx.beginPath();ctx.arc(p.x,p.y,2+i%3,0,Math.PI*2);ctx.fill()}
+      const camp=mapCoordinates(-12,12),temple=mapCoordinates(0,-66);
+      ctx.fillStyle='#e2b474';ctx.beginPath();ctx.moveTo(camp.x,camp.y-7);ctx.lineTo(camp.x-7,camp.y+5);ctx.lineTo(camp.x+7,camp.y+5);ctx.closePath();ctx.fill();
+      ctx.fillStyle='#c2b28d';ctx.fillRect(temple.x-12,temple.y-7,24,14);
+      ctx.fillStyle='#26332b';for(let i=0;i<4;i++)ctx.fillRect(temple.x-9+i*6,temple.y-4,2,9);
+      ctx.font='9px system-ui';ctx.textAlign='left';ctx.fillStyle='#f0dfbd';ctx.fillText('CAMP',camp.x+9,camp.y+3);ctx.fillText('OBSERVATOIRE',temple.x+15,temple.y+3);
+      targets.forEach((point,index)=>{const p=mapCoordinates(point.x,point.z);ctx.fillStyle=index<current?'#84967a':index===current?'#ffd27f':'#c3b994';ctx.beginPath();ctx.arc(p.x,p.y,index===current?4:2.1,0,Math.PI*2);ctx.fill()});
+      if(current<targets.length){const objective=mapCoordinates(targets[current].x,targets[current].z),you=mapCoordinates(player.position.x,player.position.z);ctx.setLineDash([4,4]);ctx.strokeStyle='#ffe1a88a';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(you.x,you.y);ctx.lineTo(objective.x,objective.y);ctx.stroke();ctx.setLineDash([]);ctx.strokeStyle='#ffe3a9';ctx.lineWidth=2;ctx.beginPath();ctx.arc(objective.x,objective.y,7+Math.sin(time*.006)*1.5,0,Math.PI*2);ctx.stroke()}
+      const you=mapCoordinates(player.position.x,player.position.z);ctx.save();ctx.translate(you.x,you.y);ctx.rotate(Math.atan2(Math.sin(player.rotation.y),-Math.cos(player.rotation.y)));ctx.fillStyle='#f4d18d';ctx.strokeStyle='#382a18';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(6,6);ctx.lineTo(0,3);ctx.lineTo(-6,6);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+    }
+    function toggleMap(){const panel=$('#map'),expanded=panel.classList.toggle('expanded');$('#mapToggle').textContent=expanded?'FERMER':'AGRANDIR';$('#mapToggle').setAttribute('aria-expanded',String(expanded));if(expanded)drawMap(performance.now())}
     function setMission(){
       const target=targets[current];
       if(marker)scene.remove(marker);
       marker=createMarker(target);
+      drawMap(performance.now());
       $('#level').textContent=`${current+1} / 50`;
       $('#count').textContent=relics;
       $('#questTitle').textContent=target.name;
@@ -322,11 +364,13 @@
       const offset=new THREE.Vector3(-Math.sin(yaw)*8,4.7+player.position.y,-Math.cos(yaw)*8);
       camera.position.lerp(focus.clone().add(offset),1-Math.pow(.002,dt));
       camera.lookAt(focus);
+      if(started&&time-mapLastDraw>140){drawMap(time);mapLastDraw=time}
       renderer.render(scene,camera);
     }
     requestAnimationFrame(animate);
-    $('#start').addEventListener('click',()=>{$('#screen').style.display='none';started=true;setMission();notify('Bienvenue dans la vallée d’Ankar.')});
-    addEventListener('keydown',e=>{const key=e.key.toLowerCase();keys.add(key);if(key.startsWith('arrow')||key===' ')e.preventDefault();if(key===' '&&!e.repeat)jump();if(key==='e'&&!e.repeat)interact();if(['1','2','3'].includes(key)&&!e.repeat)chooseRune(Number(key)-1);if(key==='c'||key==='control')setCrouch(true)});
+    $('#start').addEventListener('click',()=>{$('#screen').style.display='none';started=true;$('#map').style.display='block';setMission();notify('Bienvenue dans la vallée d’Ankar.')});
+    $('#mapToggle').addEventListener('click',toggleMap);
+    addEventListener('keydown',e=>{const key=e.key.toLowerCase();keys.add(key);if(key.startsWith('arrow')||key===' ')e.preventDefault();if(key===' '&&!e.repeat)jump();if(key==='e'&&!e.repeat)interact();if(key==='m'&&!e.repeat)toggleMap();if(['1','2','3'].includes(key)&&!e.repeat)chooseRune(Number(key)-1);if(key==='c'||key==='control')setCrouch(true)});
     addEventListener('keyup',e=>{const key=e.key.toLowerCase();keys.delete(key);if(key==='c'||key==='control')setCrouch(false)});
     addEventListener('blur',()=>{keys.clear();setCrouch(false)});
     addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5))});
