@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arène — jeu d'action</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #101522;
+      color: #f8fafc;
+      font-family: Arial, sans-serif;
+    }
+
+    .conteneur {
+      width: min(94vw, 900px);
+      text-align: center;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 2px solid #475569;
+      border-radius: 12px;
+      background: #182235;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    p {
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+
+<body>
+  <main class="conteneur">
+    <h1>Arène : jeu d’action</h1>
+    <canvas id="jeu" width="900" height="560"></canvas>
+    <p>
+      Déplacement : <strong>WASD</strong> / <strong>ZQSD</strong> ou <strong>flèches</strong> —
+      Viser : <strong>souris</strong> —
+      Tirer : <strong>clic</strong> ou <strong>Espace</strong> —
+      Recommencer : <strong>R</strong>
+    </p>
+  </main>
+
+  <script>
+    const canvas = document.querySelector("#jeu");
+    const ctx = canvas.getContext("2d");
+
+    const LARGEUR = canvas.width;
+    const HAUTEUR = canvas.height;
+    const TOTAL_NIVEAUX = 120;
+
+    const touches = new Set();
+    const souris = { x: LARGEUR / 2, y: HAUTEUR / 2 };
+    let clicEnfonce = false;
+
+    const joueur = {
+      x: LARGEUR / 2,
+      y: HAUTEUR / 2,
+      rayon: 15,
+      vitesse: 250,
+      vie: 100,
+      invulnerable: 0
+    };
+
+    let niveau = 1;
+    let score = 0;
+    let ennemis = [];
+    let tirsJoueur = [];
+    let tirsEnnemis = [];
+    let etat = "jeu";
+    let dernierTir = 0;
+    let tempsAvantNiveauSuivant = 0;
+
+    function creerNiveau(numero) {
+      ennemis = [];
+      tirsJoueur = [];
+      tirsEnnemis = [];
+
+      // Le nombre et la force des ennemis progressent avec le niveau.
+      const nombre = Math.min(3 + Math.floor(numero * 0.65), 25);
+
+      for (let i = 0; i < nombre; i++) {
+        const angle = (Math.PI * 2 * i / nombre) + numero * 0.37;
+        const distance = 220 + ((i * 47 + numero * 19) % 120);
+
+        const x = Math.max(30, Math.min(LARGEUR - 30,
+          LARGEUR / 2 + Math.cos(angle) * distance));
+        const y = Math.max(30, Math.min(HAUTEUR - 30,
+          HAUTEUR / 2 + Math.sin(angle) * distance));
+
+        const robuste = numero >= 10 && (i + numero) % 4 === 0;
+
+        ennemis.push({
+          x,
+          y,
+          rayon: robuste ? 17 : 13,
+          vie: robuste ? 2 + Math.floor(numero / 35) : 1,
+          vitesse: 45 + Math.min(numero * 1.2, 100) + (i % 3) * 8,
+          delaiTir: 1 + ((i + numero) % 4) * 0.4,
+          robuste
+        });
+      }
+
+      joueur.x = LARGEUR / 2;
+      joueur.y = HAUTEUR / 2;
+      etat = "jeu";
+    }
+
+    function viserEtTirer() {
+      const maintenant = performance.now();
+
+      if (maintenant - dernierTir < 220) return;
+
+      let dx = souris.x - joueur.x;
+      let dy = souris.y - joueur.y;
+      const longueur = Math.hypot(dx, dy);
+
+      if (longueur < 1) return;
+
+      dx /= longueur;
+      dy /= longueur;
+
+      tirsJoueur.push({
+        x: joueur.x + dx * joueur.rayon,
+        y: joueur.y + dy * joueur.rayon,
+        vx: dx * 520,
+        vy: dy * 520,
+        rayon: 5
+      });
+
+      dernierTir = maintenant;
+    }
+
+    function recommencer() {
+      niveau = 1;
+      score = 0;
+      joueur.vie = 100;
+      joueur.invulnerable = 0;
+      creerNiveau(niveau);
+    }
+
+    function mettreAJour(dt) {
+      // Gestion de la transition entre deux niveaux (doit être avant le blocage de l'état "jeu").
+      if (etat === "niveauTermine") {
+        tempsAvantNiveauSuivant -= dt;
+
+        if (tempsAvantNiveauSuivant <= 0) {
+          niveau++;
+          joueur.vie = Math.min(100, joueur.vie + 15);
+          creerNiveau(niveau);
+        }
+        return;
+      }
+
+      if (etat !== "jeu") return;
+
+      // Déplacement du joueur (supporte QWERTY et AZERTY).
+      let dx = 0;
+      let dy = 0;
+
+      if (touches.has("ArrowLeft") || touches.has("a") || touches.has("q")) dx--;
+      if (touches.has("ArrowRight") || touches.has("d")) dx++;
+      if (touches.has("ArrowUp") || touches.has("w") || touches.has("z")) dy--;
+      if (touches.has("ArrowDown") || touches.has("s")) dy++;
+
+      const longueur = Math.hypot(dx, dy) || 1;
+      joueur.x += (dx / longueur) * joueur.vitesse * dt;
+      joueur.y += (dy / longueur) * joueur.vitesse * dt;
+
+      joueur.x = Math.max(joueur.rayon, Math.min(LARGEUR - joueur.rayon, joueur.x));
+      joueur.y = Math.max(joueur.rayon, Math.min(HAUTEUR - joueur.rayon, joueur.y));
+
+      joueur.invulnerable = Math.max(0, joueur.invulnerable - dt);
+
+      if (touches.has(" ") || clicEnfonce) {
+        viserEtTirer();
+      }
+
+      // Déplacement des projectiles du joueur.
+      for (const tir of tirsJoueur) {
+        tir.x += tir.vx * dt;
+        tir.y += tir.vy * dt;
+      }
+
+      tirsJoueur = tirsJoueur.filter(t =>
+        t.x > -10 && t.x < LARGEUR + 10 &&
+        t.y > -10 && t.y < HAUTEUR + 10
+      );
+
+      // Les ennemis poursuivent le joueur et tirent à partir du niveau 6.
+      for (const ennemi of ennemis) {
+        const vx = joueur.x - ennemi.x;
+        const vy = joueur.y - ennemi.y;
+        const distance = Math.hypot(vx, vy) || 1;
+
+        ennemi.x += (vx / distance) * ennemi.vitesse * dt;
+        ennemi.y += (vy / distance) * ennemi.vitesse * dt;
+
+        if (niveau >= 6) {
+          ennemi.delaiTir -= dt;
+
+          if (ennemi.delaiTir <= 0 && distance > 150) {
+            const vitesseTir = 170 + Math.min(niveau, 80);
+            tirsEnnemis.push({
+              x: ennemi.x,
+              y: ennemi.y,
+              vx: (vx / distance) * vitesseTir,
+              vy: (vy / distance) * vitesseTir,
+              rayon: 5
+            });
+
+            ennemi.delaiTir = Math.max(0.7, 2.5 - niveau * 0.012);
+          }
+        }
+
+        // Contact avec un ennemi.
+        if (distance < joueur.rayon + ennemi.rayon && joueur.invulnerable === 0) {
+          joueur.vie -= 12;
+          joueur.invulnerable = 0.7;
+        }
+      }
+
+      // Projectiles ennemis.
+      for (const tir of tirsEnnemis) {
+        tir.x += tir.vx * dt;
+        tir.y += tir.vy * dt;
+
+        const distance = Math.hypot(tir.x - joueur.x, tir.y - joueur.y);
+
+        if (distance < tir.rayon + joueur.rayon) {
+          if (joueur.invulnerable === 0) {
+            joueur.vie -= 10;
+            joueur.invulnerable = 0.7;
+          }
+          tir.x = -100;
+        }
+      }
+
+      tirsEnnemis = tirsEnnemis.filter(t =>
+        t.x >= 0 && t.x < LARGEUR + 10 &&
+        t.y > -10 && t.y < HAUTEUR + 10
+      );
+
+      // Collision entre les tirs du joueur et les ennemis.
+      for (const tir of tirsJoueur) {
+        for (const ennemi of ennemis) {
+          if (ennemi.vie <= 0) continue;
+
+          const distance = Math.hypot(tir.x - ennemi.x, tir.y - ennemi.y);
+
+          if (distance < tir.rayon + ennemi.rayon) {
+            ennemi.vie--;
+            tir.x = -100;
+            if (ennemi.vie <= 0) score += 10;
+            break;
+          }
+        }
+      }
+
+      ennemis = ennemis.filter(e => e.vie > 0);
+      tirsJoueur = tirsJoueur.filter(t => t.x >= 0);
+
+      if (joueur.vie <= 0) {
+        joueur.vie = 0;
+        etat = "perdu";
+      } else if (ennemis.length === 0) {
+        if (niveau === TOTAL_NIVEAUX) {
+          etat = "gagne";
+        } else {
+          etat = "niveauTermine";
+          tempsAvantNiveauSuivant = 1.2;
+        }
+      }
+    }
+
+    function dessiner() {
+      ctx.clearRect(0, 0, LARGEUR, HAUTEUR);
+
+      // Fond quadrillé.
+      ctx.strokeStyle = "#26344b";
+      ctx.lineWidth = 1;
+
+      for (let x = 0; x < LARGEUR; x += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, HAUTEUR);
+        ctx.stroke();
+      }
+
+      for (let y = 0; y < HAUTEUR; y += 40) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(LARGEUR, y);
+        ctx.stroke();
+      }
+
+      // Informations de partie.
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 18px Arial";
+      ctx.fillText(`Niveau : ${niveau} / ${TOTAL_NIVEAUX}`, 18, 30);
+      ctx.fillText(`Score : ${score}`, 18, 56);
+      ctx.fillText(`Ennemis : ${ennemis.length}`, LARGEUR - 150, 30);
+
+      // Barre de vie.
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(LARGEUR - 170, 42, 150, 14);
+      ctx.fillStyle = joueur.vie > 30 ? "#22c55e" : "#ef4444";
+      ctx.fillRect(LARGEUR - 170, 42, 150 * joueur.vie / 100, 14);
+
+      // Tirs du joueur.
+      ctx.fillStyle = "#fde047";
+      for (const tir of tirsJoueur) {
+        ctx.beginPath();
+        ctx.arc(tir.x, tir.y, tir.rayon, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Tirs ennemis.
+      ctx.fillStyle = "#fb7185";
+      for (const tir of tirsEnnemis) {
+        ctx.beginPath();
+        ctx.arc(tir.x, tir.y, tir.rayon, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Ennemis.
+      for (const ennemi of ennemis) {
+        ctx.fillStyle = ennemi.robuste ? "#f97316" : "#ef4444";
+        ctx.beginPath();
+        ctx.arc(ennemi.x, ennemi.y, ennemi.rayon, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (ennemi.vie > 1) {
+          ctx.fillStyle = "white";
+          ctx.font = "12px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText(ennemi.vie, ennemi.x, ennemi.y + 4);
+          ctx.textAlign = "left";
+        }
+      }
+
+      // Canon directionnel du joueur.
+      const angleVisee = Math.atan2(souris.y - joueur.y, souris.x - joueur.x);
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(joueur.x, joueur.y);
+      ctx.lineTo(
+        joueur.x + Math.cos(angleVisee) * (joueur.rayon + 6),
+        joueur.y + Math.sin(angleVisee) * (joueur.rayon + 6)
+      );
+      ctx.stroke();
+
+      // Corps du joueur.
+      ctx.fillStyle =
+        joueur.invulnerable > 0 && Math.floor(performance.now() / 100) % 2 === 0
+          ? "#93c5fd"
+          : "#38bdf8";
+
+      ctx.beginPath();
+      ctx.arc(joueur.x, joueur.y, joueur.rayon, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Messages de fin ou de transition.
+      if (etat !== "jeu") {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
+        ctx.fillRect(0, 0, LARGEUR, HAUTEUR);
+
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.font = "bold 38px Arial";
+
+        if (etat === "perdu") {
+          ctx.fillText("Partie terminée", LARGEUR / 2, HAUTEUR / 2 - 15);
+          ctx.font = "20px Arial";
+          ctx.fillText("Appuie sur R pour recommencer", LARGEUR / 2, HAUTEUR / 2 + 25);
+        } else if (etat === "gagne") {
+          ctx.fillText("Tu as terminé les 120 niveaux !", LARGEUR / 2, HAUTEUR / 2);
+          ctx.font = "20px Arial";
+          ctx.fillText("Appuie sur R pour rejouer", LARGEUR / 2, HAUTEUR / 2 + 40);
+        } else if (etat === "niveauTermine") {
+          ctx.fillText(`Niveau ${niveau} terminé !`, LARGEUR / 2, HAUTEUR / 2);
+        }
+
+        ctx.textAlign = "left";
+      }
+    }
+
+    let dernierTemps = performance.now();
+
+    function boucle(maintenant) {
+      const dt = Math.min((maintenant - dernierTemps) / 1000, 0.04);
+      dernierTemps = maintenant;
+
+      mettreAJour(dt);
+      dessiner();
+      requestAnimationFrame(boucle);
+    }
+
+    window.addEventListener("keydown", event => {
+      const touche = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(touche)) {
+        event.preventDefault();
+      }
+
+      touches.add(touche);
+
+      if (touche === "r") recommencer();
+    });
+
+    window.addEventListener("keyup", event => {
+      const touche = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      touches.delete(touche);
+    });
+
+    // Évite que le personnage reste bloqué si la fenêtre perd le focus.
+    window.addEventListener("blur", () => {
+      touches.clear();
+      clicEnfonce = false;
+    });
+
+    canvas.addEventListener("pointermove", event => {
+      const rect = canvas.getBoundingClientRect();
+      souris.x = (event.clientX - rect.left) * LARGEUR / rect.width;
+      souris.y = (event.clientY - rect.top) * HAUTEUR / rect.height;
+    });
+
+    canvas.addEventListener("pointerdown", () => {
+      clicEnfonce = true;
+    });
+
+    window.addEventListener("pointerup", () => {
+      clicEnfonce = false;
+    });
+
+    creerNiveau(niveau);
+    requestAnimationFrame(boucle);
+  </script>
+</body>
+</html>
