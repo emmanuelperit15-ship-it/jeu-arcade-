@@ -50,13 +50,13 @@
     <div id="brand">LES VEILLEURS DE L'AUBE · EXPÉDITION 01</div>
     <div id="quest"><strong id="questTitle">Le signal oublié</strong><span id="questText">Retrouve la première balise dans les ruines.</span></div>
     <div id="stats">EXPÉDITION <b id="level">1 / 50</b><br>RELIQUES <b id="count">0</b></div>
-    <div id="hint">WASD / ZQSD : se déplacer · Maj : courir · Espace : sauter<br>Près des lianes : avancer pour grimper · 1/2/3 : résoudre les runes</div>
+    <div id="hint">WASD / ZQSD : se déplacer · Maj : courir · Espace : sauter<br>E / ACTION : parler ou examiner · Près des lianes : grimper</div>
     <div id="toast"></div>
   </div>
   <section id="map" aria-label="Carte de la vallée">
     <div id="mapHeader"><span>CARTE DE LA VALLÉE</span><button id="mapToggle" aria-expanded="false">AGRANDIR</button></div>
     <canvas id="mapCanvas" width="300" height="300" aria-label="Position et lieux de l'expédition"></canvas>
-    <div id="mapLegend"><span>▲ Toi</span><span>◆ Balise</span><span>⌂ Camp</span></div>
+    <div id="mapLegend"><span>▲ Toi</span><span>● Tavi</span><span>◆ Balise</span><span>⌂ Camp</span></div>
   </section>
   <div id="screen"><div id="card">
     <div id="brand">UNE AVENTURE ORIGINALE EN 3D</div>
@@ -228,6 +228,38 @@
       return root;
     }
     const player=makeExplorer();player.rotation.y=Math.PI;scene.add(player);
+    function makeGuide(){
+      const root=new THREE.Group(),body=new THREE.Group();root.add(body);
+      const guideJacket=mat(0x596a4c),guidePants=mat(0x514b3d),guideLeather=mat(0x49392c),guideScarf=mat(0xb87550);
+      const torso=capsule(.3,.62,guideJacket);torso.position.y=1.32;body.add(torso);
+      const neck=cylinder(0,1.79,0,.12,.13,.22,skin,8,body);
+      const head=new THREE.Group();head.position.set(0,2.02,.02);body.add(head);
+      const face=new THREE.Mesh(new THREE.SphereGeometry(.235,12,10),mat(0x815b43));face.scale.set(.9,1.08,.88);head.add(face);
+      const hair=new THREE.Mesh(new THREE.SphereGeometry(.25,10,8,0,Math.PI*2,0,Math.PI*.56),mat(0x8c8170));hair.position.y=.08;head.add(hair);
+      const cap=new THREE.Mesh(new THREE.SphereGeometry(.27,8,6,0,Math.PI*2,0,Math.PI*.35),mat(0x39463b));cap.position.y=.14;head.add(cap);
+      const capBrim=new THREE.Mesh(new THREE.BoxGeometry(.4,.055,.32),mat(0x39463b));capBrim.position.set(0,.08,.2);head.add(capBrim);
+      const eyes=[];
+      for(const side of [-1,1]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.027,6,6),mat(0x201c18));eye.position.set(side*.075,.015,.205);head.add(eye);eyes.push(eye)}
+      const scarf=new THREE.Mesh(new THREE.BoxGeometry(.48,.16,.39),guideScarf);scarf.position.set(0,1.72,.015);body.add(scarf);
+      const satchel=new THREE.Mesh(new THREE.BoxGeometry(.38,.46,.22),guideLeather);satchel.position.set(-.31,1.15,-.29);body.add(satchel);
+      const satchelFlap=new THREE.Mesh(new THREE.BoxGeometry(.4,.12,.24),mat(0x76563c));satchelFlap.position.set(-.31,1.4,-.29);body.add(satchelFlap);
+      const arms=[],legs=[];
+      for(const side of [-1,1]){
+        const arm=new THREE.Group();arm.position.set(side*.38,1.58,0);body.add(arm);
+        const sleeve=capsule(.105,.4,guideJacket);sleeve.position.y=-.3;arm.add(sleeve);
+        const cuff=new THREE.Mesh(new THREE.BoxGeometry(.16,.12,.16),guideScarf);cuff.position.y=-.58;arm.add(cuff);
+        const hand=new THREE.Mesh(new THREE.SphereGeometry(.08,7,7),mat(0x815b43));hand.position.y=-.7;arm.add(hand);arms.push(arm);
+        const leg=new THREE.Group();leg.position.set(side*.15,.78,0);body.add(leg);
+        const trouser=capsule(.13,.46,guidePants);trouser.position.y=-.3;leg.add(trouser);
+        const boot=new THREE.Mesh(new THREE.BoxGeometry(.25,.24,.36),guideLeather);boot.position.set(0,-.68,.09);leg.add(boot);
+        const sole=new THREE.Mesh(new THREE.BoxGeometry(.27,.05,.38),mat(0x27241f));sole.position.set(0,-.81,.09);leg.add(sole);legs.push(leg);
+      }
+      root.userData={body,head,arms,legs,eyes,phase:1.6,homeX:-18,homeZ:18,dialogue:0};
+      root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+      return root;
+    }
+    const guide=makeGuide();guide.position.set(-18,0,18);scene.add(guide);
+    const guideLines=['Le sentier des pierres mène à l’observatoire. Garde un œil sur les balises.','La vallée change après chaque crue. La carte t’aidera à trouver ton chemin.','Les trois symboles près du temple doivent être activés dans le bon ordre.'];
 
     // Balises, fragments et noms d'expédition : cinquante destinations à découvrir.
     const missionNames=[
@@ -283,6 +315,7 @@
       ctx.fillStyle='#c2b28d';ctx.fillRect(temple.x-12,temple.y-7,24,14);
       ctx.fillStyle='#26332b';for(let i=0;i<4;i++)ctx.fillRect(temple.x-9+i*6,temple.y-4,2,9);
       ctx.font='9px system-ui';ctx.textAlign='left';ctx.fillStyle='#f0dfbd';ctx.fillText('CAMP',camp.x+9,camp.y+3);ctx.fillText('OBSERVATOIRE',temple.x+15,temple.y+3);
+      const guideLocation=mapCoordinates(guide.position.x,guide.position.z);ctx.fillStyle='#9cdb9b';ctx.beginPath();ctx.arc(guideLocation.x,guideLocation.y,4,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#213324';ctx.lineWidth=1.5;ctx.stroke();
       targets.forEach((point,index)=>{const p=mapCoordinates(point.x,point.z);ctx.fillStyle=index<current?'#84967a':index===current?'#ffd27f':'#c3b994';ctx.beginPath();ctx.arc(p.x,p.y,index===current?4:2.1,0,Math.PI*2);ctx.fill()});
       if(current<targets.length){const objective=mapCoordinates(targets[current].x,targets[current].z),you=mapCoordinates(player.position.x,player.position.z);ctx.setLineDash([4,4]);ctx.strokeStyle='#ffe1a88a';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(you.x,you.y);ctx.lineTo(objective.x,objective.y);ctx.stroke();ctx.setLineDash([]);ctx.strokeStyle='#ffe3a9';ctx.lineWidth=2;ctx.beginPath();ctx.arc(objective.x,objective.y,7+Math.sin(time*.006)*1.5,0,Math.PI*2);ctx.stroke()}
       const you=mapCoordinates(player.position.x,player.position.z);ctx.save();ctx.translate(you.x,you.y);ctx.rotate(Math.atan2(Math.sin(player.rotation.y),-Math.cos(player.rotation.y)));ctx.fillStyle='#f4d18d';ctx.strokeStyle='#382a18';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(6,6);ctx.lineTo(0,3);ctx.lineTo(-6,6);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
@@ -321,7 +354,10 @@
       notify('Symbole activé. Continue la séquence.');
     }
     function interact(){
-      if(!started||complete||!marker)return;
+      if(!started||complete)return;
+      const guideDistance=Math.hypot(player.position.x-guide.position.x,player.position.z-guide.position.z);
+      if(guideDistance<3.8){const line=guideLines[guide.userData.dialogue%guideLines.length];guide.userData.dialogue++;guide.userData.arms[0].rotation.x=-.65;notify(`Tavi : « ${line} »`);return}
+      if(!marker)return;
       const point=targets[current],distance=Math.hypot(player.position.x-point.x,player.position.z-point.z);
       if(distance>4.5){notify('Approche-toi de la balise pour l’examiner.');return}
       if(point.puzzle){notify('Résous la séquence de runes affichée, puis reprends le sentier.');return}
@@ -357,6 +393,20 @@
         model.body.position.y=Math.abs(wave)*.035;
         model.body.rotation.x=crouching?.18:0;
       }
+      const guideData=guide.userData,guidePhase=time*.00055+guideData.phase;
+      const nextGuideX=guideData.homeX+Math.sin(guidePhase)*1.5,nextGuideZ=guideData.homeZ+Math.cos(guidePhase*.8)*1.1;
+      const guideDX=nextGuideX-guide.position.x,guideDZ=nextGuideZ-guide.position.z;
+      guide.position.set(nextGuideX,0,nextGuideZ);
+      const toPlayerX=player.position.x-guide.position.x,toPlayerZ=player.position.z-guide.position.z;
+      if(Math.hypot(toPlayerX,toPlayerZ)<9)guide.rotation.y=Math.atan2(toPlayerX,toPlayerZ);
+      else if(Math.hypot(guideDX,guideDZ)>.002)guide.rotation.y=Math.atan2(guideDX,guideDZ);
+      const guideStep=Math.sin(time*.003+guideData.phase)*.24;
+      guideData.arms[0].rotation.x=guideStep;guideData.arms[1].rotation.x=-guideStep;
+      guideData.legs[0].rotation.x=-guideStep*.8;guideData.legs[1].rotation.x=guideStep*.8;
+      guideData.body.position.y=.018+Math.abs(guideStep)*.025;
+      guideData.head.rotation.z=Math.sin(time*.001+guideData.phase)*.035;
+      const blink=Math.pow(Math.max(0,Math.sin(time*.0012+guideData.phase)),36);
+      guideData.eyes.forEach(eye=>eye.scale.y=Math.max(.12,1-blink));
       if(marker){marker.rotation.y+=dt*.4;marker.children[2].rotation.y+=dt*.8;marker.children[2].position.y=1.55+Math.sin(time*.002)*.14}
       for(let i=0;i<flames.length;i++){flames[i].scale.x=.8+Math.sin(time*.009+i)*.18;flames[i].rotation.z=Math.sin(time*.006+i)*.12}
       fireLight.intensity=15+Math.sin(time*.009)*3;
